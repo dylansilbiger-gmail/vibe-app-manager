@@ -1,0 +1,5 @@
+# your own app list (machine-specific paths, hosts, accounts) - start from apps.example.json
+apps.json
+# runtime
+state.json
+logs/
