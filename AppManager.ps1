@@ -114,8 +114,31 @@ function Get-CmdLine([int]$procId) {
     $CmdCache[$procId]
 }
 
+$script:ParentCache = @{}
+function Get-ParentId([int]$procId) {
+    if (-not $ParentCache.ContainsKey($procId)) {
+        $ParentCache[$procId] = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue).ParentProcessId
+    }
+    $ParentCache[$procId]
+}
+
+# true when $procId is the launcher this tool started for $app, or a process under it
+function Test-StartedHere($app, [int]$procId) {
+    $l = Get-Launcher $app
+    if (-not $l) { return $false }
+    $id = $procId
+    for ($depth = 0; $depth -lt 8 -and $id -gt 4; $depth++) {
+        if ($id -eq $l.Id) { return $true }
+        $id = Get-ParentId $id
+    }
+    $false
+}
+
 function Test-Match($app, [int]$procId) {
     if (-not $app.match) { return $true }
+    # apps started here run as "powershell -EncodedCommand ...", so the match text is not
+    # readable in their command line: recognise them by the launcher's process tree instead
+    if (Test-StartedHere $app $procId) { return $true }
     (Get-CmdLine $procId).IndexOf($app.match, [StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
@@ -343,6 +366,7 @@ function Refresh-View {
     Sync-AppsFile
     $listen = Get-Listeners
     foreach ($k in @($CmdCache.Keys)) { if ($listen.Values -notcontains $k) { $CmdCache.Remove($k) } }
+    $ParentCache.Clear()   # PIDs get reused; parent links are cheap to look up again
     $lv.BeginUpdate()
     try {
         if ($lv.Items.Count -ne $script:Apps.Count) {
